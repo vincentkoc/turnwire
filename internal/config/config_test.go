@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -178,6 +179,45 @@ func TestLoadRejectsConflictingConfigFields(t *testing.T) {
 		if _, err := Load(path); err == nil {
 			t.Errorf("conflicting configuration accepted: %q", input)
 		}
+	}
+}
+
+func TestLoadRejectsNULInAuditDir(t *testing.T) {
+	dir := testutil.PrivateTempDir(t)
+	path := filepath.Join(dir, "config.json")
+	for _, auditDir := range []string{dir, dir + "\x00archive"} {
+		raw, err := json.Marshal(map[string]string{"audit_dir": auditDir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if auditDir == dir && (err != nil || cfg.AuditDir != dir) {
+			t.Fatalf("load valid audit directory: %v", err)
+		}
+		if auditDir != dir && (err == nil || !strings.Contains(err.Error(), "audit_dir")) {
+			t.Fatalf("expected invalid audit directory error, got %v", err)
+		}
+	}
+}
+
+func TestWritePreservesConfigOnInvalidAuditDir(t *testing.T) {
+	dir := testutil.PrivateTempDir(t)
+	path := filepath.Join(dir, "config.json")
+	const original = "{\"identity\":{\"name\":\"work\"}}\n"
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Default()
+	cfg.AuditDir = dir + "\x00archive"
+	if err := Write(path, cfg, true); err == nil || !strings.Contains(err.Error(), "audit_dir") {
+		t.Fatalf("expected invalid audit directory error, got %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != original {
+		t.Fatalf("original configuration changed after failed replacement: %q, %v", got, err)
 	}
 }
 
