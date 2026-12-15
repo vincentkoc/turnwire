@@ -40,6 +40,36 @@ func Open(path string, create bool, label string) (*Store, error) {
 	return &Store{directory: directory, syncDirectory: (*os.File).Sync}, nil
 }
 
+// OpenDirectory returns a store bound to the caller's directory inode. The
+// caller and the returned store each own an independent descriptor.
+func OpenDirectory(dir *os.File) (*Store, error) {
+	held, err := owneronly.ReopenDirectory(dir)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := owneronly.Validate(held, owneronly.Directory, "state directory"); err != nil {
+		_ = held.Close()
+		return nil, err
+	}
+	return &Store{directory: held, syncDirectory: (*os.File).Sync}, nil
+}
+
+// OpenChild opens an existing owner-only child of the held store.
+func (s *Store) OpenChild(name string) (*Store, error) {
+	if s == nil || s.directory == nil {
+		return nil, errors.New("secure store directory is not open")
+	}
+	child, err := owneronly.OpenDirectoryAtNoFollow(s.directory, name)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := owneronly.Validate(child, owneronly.Directory, name); err != nil {
+		_ = child.Close()
+		return nil, err
+	}
+	return &Store{directory: child, syncDirectory: (*os.File).Sync}, nil
+}
+
 // Close releases the held directory descriptor.
 func (s *Store) Close() error {
 	if s == nil || s.directory == nil {
@@ -82,6 +112,10 @@ func (s *Store) write(name string, data []byte, publish func(*os.File, string, s
 	if err := validateName(name); err != nil {
 		return err
 	}
+	return s.publish(name, data, publish)
+}
+
+func (s *Store) publish(name string, data []byte, publish func(*os.File, string, string) error) error {
 	if len(data) == 0 || len(data) > maxFileBytes {
 		return errors.New("secure store value has an invalid size")
 	}
@@ -144,6 +178,13 @@ func (s *Store) write(name string, data []byte, publish func(*os.File, string, s
 		return fmt.Errorf("sync secure store directory: %w", err)
 	}
 	return publishErr
+}
+
+// CreateAt publishes a complete owner-only file in a caller-validated
+// directory. The borrowed descriptor stays open and the final name must be new.
+func CreateAt(directory *os.File, name string, data []byte) error {
+	store := Store{directory: directory, syncDirectory: (*os.File).Sync}
+	return store.publish(name, data, owneronly.RenameExclusiveAt)
 }
 
 // Delete durably removes one secure value.

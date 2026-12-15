@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openclaw/turnwire/internal/securestore"
 )
 
 func TestIdentityPersistsSignsAndCheckpoints(t *testing.T) {
@@ -58,7 +60,12 @@ func TestRotationProvesContinuityAndRevocationDeletesKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rotationPlan, err := PrepareRotation(dir, "work", time.Unix(2, 0))
+	store, err := securestore.Open(dir, false, "identity directory")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	rotationPlan, err := PrepareRotation(store, "work", time.Unix(2, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +92,7 @@ func TestRotationProvesContinuityAndRevocationDeletesKey(t *testing.T) {
 	if err := VerifyRotation(tampered, "work", original.PublicKey()); err == nil {
 		t.Fatal("tampered rotation verified")
 	}
-	revocationPlan, err := PrepareRevocation(dir, "work", time.Unix(3, 0))
+	revocationPlan, err := PrepareRevocation(store, "work", time.Unix(3, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +141,7 @@ func TestLoadRejectsInconsistentPrivateKey(t *testing.T) {
 	if _, err := LoadOrCreate(dir, "work", true); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, keyFileName)
+	path := filepath.Join(dir, KeyFileName)
 	key, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

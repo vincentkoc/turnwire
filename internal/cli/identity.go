@@ -1,13 +1,9 @@
 package cli
 
 import (
-	"bytes"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strconv"
 	"time"
 
@@ -15,7 +11,6 @@ import (
 	"github.com/openclaw/turnwire/internal/audit"
 	"github.com/openclaw/turnwire/internal/config"
 	"github.com/openclaw/turnwire/internal/identity"
-	"github.com/openclaw/turnwire/internal/owneronly"
 )
 
 func runIdentity(args []string, opts options, stdout io.Writer) error {
@@ -84,19 +79,31 @@ func runIdentityRotate(args []string, opts options, stdout io.Writer) error {
 	if output == "" {
 		return usageError("identity rotate requires --output")
 	}
-	cfg, auditDir, log, err := openIdentityOperation(opts)
+	cfg, _, log, err := openIdentityOperation(opts)
 	if err != nil {
 		return err
 	}
 	defer log.Close()
-	plan, err := identity.PrepareRotation(auditDir, cfg.Identity.Name, time.Now())
+	store, err := log.OpenState()
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	destination, err := openCertificateOutput(output)
+	if err != nil {
+		return err
+	}
+	defer destination.parent.Close()
+	if resumed, err := resumeCertificate(log, store, cfg.Identity.Name, "rotate", destination); err != nil {
+		return err
+	} else if resumed {
+		return reportIdentityChange(stdout, opts, "Rotated", output)
+	}
+	plan, err := identity.PrepareRotation(store, cfg.Identity.Name, time.Now())
 	if err != nil {
 		return err
 	}
 	rotation := plan.Certificate()
-	if err := writeLifecycleCertificate(output, rotation); err != nil {
-		return err
-	}
 	if _, err := log.Append(audit.Event{
 		EventID: "identity-rotation-prepared:" + rotation.NewPublicKey, ExchangeID: "identity:" + cfg.Identity.Name,
 		RequestID: "identity-rotation", ConversationID: "deployment:" + cfg.Deployment.ID,
@@ -109,21 +116,17 @@ func runIdentityRotate(args []string, opts options, stdout io.Writer) error {
 	}); err != nil {
 		return fmt.Errorf("record prepared identity rotation: %w", err)
 	}
+	intent, err := saveLifecycleIntent(log, cfg, "rotate", rotation.PreviousPublicKey, rotation.NewPublicKey, rotation)
+	if err != nil {
+		return fmt.Errorf("record identity certificate: %w", err)
+	}
 	if err := plan.Commit(); err != nil {
 		return err
 	}
-	if _, err := log.Append(audit.Event{
-		EventID: "identity-rotation-completed:" + rotation.NewPublicKey, ExchangeID: "identity:" + cfg.Identity.Name,
-		RequestID: "identity-rotation", ConversationID: "deployment:" + cfg.Deployment.ID,
-		Type: "identity_rotated", Status: "completed",
-		Details: map[string]string{"previous_public_key": rotation.PreviousPublicKey, "new_public_key": rotation.NewPublicKey},
-	}); err != nil {
-		return fmt.Errorf("record completed identity rotation: %w", err)
+	if err := intent.publish(log, destination, false); err != nil {
+		return err
 	}
-	if !opts.quiet {
-		_, err = fmt.Fprintf(stdout, "Rotated identity; certificate: %s\n", strconv.Quote(output))
-	}
-	return err
+	return reportIdentityChange(stdout, opts, "Rotated", output)
 }
 
 func runIdentityRevoke(args []string, opts options, stdout io.Writer) error {
@@ -145,12 +148,27 @@ func runIdentityRevoke(args []string, opts options, stdout io.Writer) error {
 	if output == "" {
 		return usageError("identity revoke requires --output")
 	}
-	cfg, auditDir, log, err := openIdentityOperation(opts)
+	cfg, _, log, err := openIdentityOperation(opts)
 	if err != nil {
 		return err
 	}
 	defer log.Close()
-	plan, err := identity.PrepareRevocation(auditDir, cfg.Identity.Name, time.Now())
+	store, err := log.OpenState()
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	destination, err := openCertificateOutput(output)
+	if err != nil {
+		return err
+	}
+	defer destination.parent.Close()
+	if resumed, err := resumeCertificate(log, store, cfg.Identity.Name, "revoke", destination); err != nil {
+		return err
+	} else if resumed {
+		return reportIdentityChange(stdout, opts, "Revoked", output)
+	}
+	plan, err := identity.PrepareRevocation(store, cfg.Identity.Name, time.Now())
 	if err != nil {
 		return err
 	}
@@ -170,7 +188,7 @@ func runIdentityRevoke(args []string, opts options, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	signer, err := identity.LoadOrCreate(auditDir, cfg.Identity.Name, false)
+	signer, err := identity.LoadState(store, cfg.Identity.Name, false)
 	if err != nil {
 		return err
 	}
@@ -186,73 +204,25 @@ func runIdentityRevoke(args []string, opts options, stdout io.Writer) error {
 		Revocation identity.Revocation `json:"revocation"`
 		Checkpoint identity.Checkpoint `json:"checkpoint"`
 	}{Revocation: revocation, Checkpoint: checkpoint}
-	if err := writeLifecycleCertificate(output, bundle); err != nil {
+	intent, err := saveLifecycleIntent(log, cfg, "revoke", revocation.PublicKey, "", bundle)
+	if err != nil {
 		return err
 	}
 	if err := plan.Commit(); err != nil {
 		return err
 	}
-	if _, err := log.Append(audit.Event{
-		EventID: "identity-revocation-completed:" + revocation.PublicKey, ExchangeID: "identity:" + cfg.Identity.Name,
-		RequestID: "identity-revocation", ConversationID: "deployment:" + cfg.Deployment.ID,
-		Type: "identity_revoked", Status: "completed",
-		Details: map[string]string{"public_key": revocation.PublicKey},
-	}); err != nil {
-		return fmt.Errorf("record completed identity revocation: %w", err)
+	if err := intent.publish(log, destination, false); err != nil {
+		return err
 	}
-	if !opts.quiet {
-		_, err = fmt.Fprintf(stdout, "Revoked identity; certificate: %s\n", strconv.Quote(output))
-	}
-	return err
+	return reportIdentityChange(stdout, opts, "Revoked", output)
 }
 
-func writeLifecycleCertificate(path string, value any) error {
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return fmt.Errorf("encode identity certificate: %w", err)
+func reportIdentityChange(stdout io.Writer, opts options, verb, path string) error {
+	if opts.quiet {
+		return nil
 	}
-	encoded = append(encoded, '\n')
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return fmt.Errorf("resolve identity certificate path: %w", err)
-	}
-	parent, _, err := owneronly.OpenDirectoryPathDurable(filepath.Dir(absolute), false, owneronly.DirectoryOwnerControlled, "certificate parent directory")
-	if err != nil {
-		return err
-	}
-	defer parent.Close()
-	name := filepath.Base(absolute)
-	file, err := owneronly.OpenAtNoFollow(parent, name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("create identity certificate: %w", err)
-	}
-	complete := false
-	defer func() {
-		_ = file.Close()
-		if !complete {
-			_ = owneronly.UnlinkAt(parent, name)
-		}
-	}()
-	if err := file.Chmod(0o600); err != nil {
-		return err
-	}
-	if _, err := owneronly.Validate(file, owneronly.RegularFile, "identity certificate"); err != nil {
-		return err
-	}
-	if _, err := io.Copy(file, bytes.NewReader(encoded)); err != nil {
-		return fmt.Errorf("write identity certificate: %w", err)
-	}
-	if err := file.Sync(); err != nil {
-		return fmt.Errorf("sync identity certificate: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("close identity certificate: %w", err)
-	}
-	if err := parent.Sync(); err != nil {
-		return fmt.Errorf("sync identity certificate directory: %w", err)
-	}
-	complete = true
-	return nil
+	_, err := fmt.Fprintf(stdout, "%s identity; certificate: %s\n", verb, strconv.Quote(path))
+	return err
 }
 
 func openIdentityOperation(opts options) (config.Config, string, *audit.Log, error) {
@@ -264,7 +234,7 @@ func openIdentityOperation(opts options) (config.Config, string, *audit.Log, err
 	if err != nil {
 		return config.Config{}, "", nil, err
 	}
-	log, err := openWritableAudit(auditDir, cfg.Limits.MaxAuditBytes)
+	log, err := audit.OpenExistingWithQuota(auditDir, cfg.Limits.MaxAuditBytes)
 	if err != nil {
 		return config.Config{}, "", nil, fmt.Errorf("lock endpoint state: %w", err)
 	}

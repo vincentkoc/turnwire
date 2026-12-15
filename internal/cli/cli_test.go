@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -267,4 +268,23 @@ type errWriter struct{ err error }
 
 func (w errWriter) Write([]byte) (int, error) {
 	return 0, w.err
+}
+
+func TestLifecycleCertificateKeepsExistingOutput(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "certificate.json")
+	dst, err := openCertificateOutput(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.parent.Close()
+	if err := dst.publish([]byte(`"first"`), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := dst.publish([]byte(`"second"`), false); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("second publication: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "\"first\"\n" {
+		t.Fatalf("certificate = %q, err=%v", data, err)
+	}
 }
