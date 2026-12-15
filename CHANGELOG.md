@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep a visible budget debit when directory sync fails so the same retry obeys its limit both before and after restart.
+
 - Reject ambiguous or incomplete usage in stored budget counters on restart.
 
 - Prevent clock rollback from spending the next window’s allowance after a failed or interrupted counter write.
