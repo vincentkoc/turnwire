@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Publish new immutable keys and approval records atomically so interrupted writes cannot leave partial values at their final names.
+
 - Reject truncated audit keys before opening an AES-256 audit log.
 
 - Verify the body hash and requested message ID before displaying a pending approval.
