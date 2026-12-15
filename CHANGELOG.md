@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Initialize approvals and load the service signing key and approvals from the locked endpoint directory even if its configured pathname moves.
+
+- Keep mailbox request, guard-call and MCP frame budgets with the locked endpoint history if its state pathname moves during startup.
+
 - Require the complete interactive approval answer to fit the prompt limit so an overlong answer cannot be approved from its prefix.
 
 - Sign standalone checkpoints using the identity in the locked audit directory even if another directory replaces its configured pathname.
