@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/openclaw/turnwire/internal/identity"
 	"github.com/openclaw/turnwire/internal/mailbox"
+	"github.com/openclaw/turnwire/internal/testutil"
 )
 
 type sequenceChannel struct {
@@ -75,7 +76,7 @@ type signedCheckpointChannel struct {
 func (s *signedCheckpointChannel) Checkpoint() (identity.Checkpoint, error) { return s.checkpoint, nil }
 
 func TestStdioPreservesSignedCheckpointSequence(t *testing.T) {
-	signer, err := identity.LoadOrCreate(filepath.Join(t.TempDir(), "identity"), "fixture", true)
+	signer, err := identity.LoadOrCreate(filepath.Join(testutil.PrivateTempDir(t), "identity"), "fixture", true)
 	if err != nil {
 		t.Fatal(err)
 	}

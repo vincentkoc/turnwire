@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/openclaw/turnwire/internal/securestore"
 	"io"
 	"path/filepath"
 	"reflect"
@@ -17,6 +16,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/openclaw/turnwire/internal/identity"
 	"github.com/openclaw/turnwire/internal/mailbox"
+	"github.com/openclaw/turnwire/internal/securestore"
+	"github.com/openclaw/turnwire/internal/testutil"
 )
 
 type stubChannel struct {
@@ -183,6 +184,6 @@ func TestPublicToolErrorRedactsRateLimitDetails(t *testing.T) {
 
 func testBudgetState(t *testing.T) func() (*securestore.Store, error) {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "state")
+	dir := filepath.Join(testutil.PrivateTempDir(t), "state")
 	return func() (*securestore.Store, error) { return securestore.Open(dir, true, "budget directory") }
 }
