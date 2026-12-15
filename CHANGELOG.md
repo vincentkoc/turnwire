@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Publish new immutable keys and approval records atomically so interrupted writes cannot leave partial values at their final names.
+
+- Require existing audit history and its key when serving, diagnosing, or exporting an initialized endpoint. Reinitializing configuration also preserves the history bound to an existing identity or audit key.
+
+- Reject truncated audit keys before opening an AES-256 audit log.
+
 - Reject ambiguous or incomplete usage in stored budget counters on restart.
 
 - Prevent clock rollback from spending the next window’s allowance after a failed or interrupted counter write.

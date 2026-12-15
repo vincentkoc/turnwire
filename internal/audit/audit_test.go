@@ -674,7 +674,7 @@ func TestQuotaRejectsBeforeWriteWithoutPoisoningHandle(t *testing.T) {
 		writeCalls++
 		return writeFile(file, data)
 	}
-	log, err := openWithQuotaAndIO(dir, 1024, ops)
+	log, err := openWithQuotaAndIO(dir, 1024, ops, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1036,5 +1036,29 @@ func testEvent(eventID, text string) Event {
 		Type:           "message",
 		Status:         "ok",
 		Text:           text,
+	}
+}
+
+func TestOpenRequiresAES256AuditKeyEvenForEmptyLog(t *testing.T) {
+	for _, size := range []int{16, 24, 32} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "audit")
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, FileName), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, keyFileName), make([]byte, size), 0600); err != nil {
+				t.Fatal(err)
+			}
+			log, err := Open(dir)
+			if log != nil {
+				defer log.Close()
+			}
+			if (err == nil) != (size == 32) {
+				t.Fatalf("open with %d-byte key returned %v", size, err)
+			}
+		})
 	}
 }

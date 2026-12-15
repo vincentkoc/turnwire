@@ -22,7 +22,8 @@ func Fits(data []byte) bool {
 
 // Store holds a validated directory descriptor for no-follow file operations.
 type Store struct {
-	directory *os.File
+	directory     *os.File
+	syncDirectory func(*os.File) error
 }
 
 // Open opens or creates an owner-only directory.
@@ -36,7 +37,7 @@ func Open(path string, create bool, label string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{directory: directory}, nil
+	return &Store{directory: directory, syncDirectory: (*os.File).Sync}, nil
 }
 
 // Close releases the held directory descriptor.
@@ -67,49 +68,17 @@ func (s *Store) AliasesDirectory(candidate *os.File) (bool, error) {
 
 // Create writes and syncs a new immutable owner-only file.
 func (s *Store) Create(name string, data []byte) error {
-	if err := validateName(name); err != nil {
-		return err
-	}
-	if len(data) == 0 || len(data) > maxFileBytes {
-		return errors.New("secure store value has an invalid size")
-	}
-	file, err := owneronly.OpenAtNoFollow(
-		s.directory,
-		name,
-		os.O_WRONLY|os.O_CREATE|os.O_EXCL,
-		0o600,
-	)
-	if err != nil {
-		return err
-	}
-	if err := file.Chmod(0o600); err != nil {
-		_ = file.Close()
-		return fmt.Errorf("secure stored value: %w", err)
-	}
-	if _, err := owneronly.Validate(file, owneronly.RegularFile, "secure stored value"); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := writeAll(file, data); err != nil {
-		_ = file.Close()
-		return fmt.Errorf("write secure stored value: %w", err)
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return fmt.Errorf("sync secure stored value: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("close secure stored value: %w", err)
-	}
-	if err := s.directory.Sync(); err != nil {
-		return fmt.Errorf("sync secure store directory: %w", err)
-	}
-	return nil
+	return s.write(name, data, owneronly.RenameExclusiveAt)
 }
 
 // Replace atomically writes and syncs an owner-only value. The destination is
 // selected relative to the already-validated directory descriptor.
 func (s *Store) Replace(name string, data []byte) error {
+	return s.write(name, data, owneronly.RenameAt)
+}
+
+// Stage and sync the complete value before making its final name visible.
+func (s *Store) write(name string, data []byte, publish func(*os.File, string, string) error) error {
 	if err := validateName(name); err != nil {
 		return err
 	}
@@ -159,14 +128,22 @@ func (s *Store) Replace(name string, data []byte) error {
 	if err := temporary.Close(); err != nil {
 		return fmt.Errorf("close secure stored value: %w", err)
 	}
-	if err := owneronly.RenameAt(s.directory, temporaryName, name); err != nil {
-		return fmt.Errorf("replace secure stored value: %w", err)
+	publishErr := publish(s.directory, temporaryName, name)
+	if publishErr != nil {
+		if !errors.Is(publishErr, os.ErrExist) {
+			return fmt.Errorf("publish secure stored value: %w", publishErr)
+		}
+		if err := owneronly.UnlinkAt(s.directory, temporaryName); err != nil {
+			return fmt.Errorf("remove unpublished temporary value: %w", err)
+		}
 	}
 	cleanup = false
-	if err := s.directory.Sync(); err != nil {
+	// An existing value may have been renamed by a writer whose directory
+	// sync failed. Establish durability before the caller accepts a replay.
+	if err := s.syncDirectory(s.directory); err != nil {
 		return fmt.Errorf("sync secure store directory: %w", err)
 	}
-	return nil
+	return publishErr
 }
 
 // Delete durably removes one secure value.
