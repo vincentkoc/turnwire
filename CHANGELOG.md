@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check the macOS deployment target of every architecture in a universal binary.
+
 - Preserve the existing audit history when a mailbox fails to reopen. The startup attestation is recorded after mailbox recovery succeeds.
 
 - Require the revocation checkpoint signer to match the prepared key. When recovering a committed revocation, verify both signatures and identity pins before publishing the saved certificate.
