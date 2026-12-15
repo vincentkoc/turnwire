@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Apply the MCP output-frame limit to overload replies that echo a request ID.
+
 - Publish concurrent inbox acceptances in audit sequence order so paginated readers can see every message.
 
 - Preserve the current budget when a new window starts outside the timestamp range the counter can reload.
