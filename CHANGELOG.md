@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject audit directory paths containing a NUL when loading or writing configuration.
+
 - Restore empty and populated macOS keychain search lists during packaging, and stop before importing a key if the original list cannot be read.
 
 - Ignore relative XDG configuration and state directory overrides on Linux so initialization uses the user's normal home directories.
