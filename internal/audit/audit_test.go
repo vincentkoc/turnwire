@@ -674,7 +674,7 @@ func TestQuotaRejectsBeforeWriteWithoutPoisoningHandle(t *testing.T) {
 		writeCalls++
 		return writeFile(file, data)
 	}
-	log, err := openWithQuotaAndIO(dir, 1024, ops, true)
+	log, err := openWithQuotaAndIO(dir, 1024, ops, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1155,5 +1155,28 @@ func TestReadReferenceAtScannerByteLimit(t *testing.T) {
 	got, err := reopened.ReadReference(ref)
 	if err != nil || got.EntryHash != entry.EntryHash {
 		t.Fatalf("could not read verified reference: %v", err)
+	}
+}
+
+func TestConcurrentInitCannotCreateJournalBeforeDirectoryLock(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "audit")
+	parent, _, err := openAuditDirectory(dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parent.Close()
+	if err := lockFile(parent); err != nil {
+		t.Fatal(err)
+	}
+	if other, err := OpenForEndpointInit(dir, DefaultMaxBytes, "identity.key"); !errors.Is(err, ErrLocked) {
+		if other != nil {
+			_ = other.Close()
+		}
+		t.Fatalf("concurrent init: %v", err)
+	}
+	for _, name := range []string{FileName, keyFileName} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("premature %s: %v", name, err)
+		}
 	}
 }
