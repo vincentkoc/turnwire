@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the signed revocation certificate when inspecting a plan after key deletion.
+
 - Reject MCP frames with repeated JSON object keys before interpreting a signed transfer or recording its receipt.
 
 - Refuse to serve a transfer journal under a different local endpoint name, including when the original signing key is still installed.
