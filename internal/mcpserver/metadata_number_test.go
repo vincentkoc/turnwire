@@ -1,0 +1,121 @@
+package mcpserver
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"math/big"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestStdioExtremeMetadataNumbers(t *testing.T) {
+	one := "1" + strings.Repeat("0", 100001) + "e-100001"
+	overflow := "0." + strings.Repeat("0", 100000) + "2e100310"
+	for _, tc := range []struct {
+		name    string
+		literal string
+		code    int
+	}{
+		{"finite", one, -32601},        // Modern protocol removes ping.
+		{"overflow", overflow, -32602}, // Metadata must decode as binary64 before negotiation.
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			inputReader, input := io.Pipe()
+			output, outputWriter := io.Pipe()
+			done := make(chan error, 1)
+			store := testBudgetState(t)
+			go func() {
+				done <- Run(ctx, &stubChannel{}, "test", inputReader, outputWriter, store, 1<<20, 1, 60)
+			}()
+			t.Cleanup(func() {
+				cancel()
+				_ = input.Close()
+				_ = output.Close()
+				_ = inputReader.Close()
+				_ = outputWriter.Close()
+				<-done
+			})
+			frame := `{"jsonrpc":"2.0","id":7,"method":"ping","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"extension":` + tc.literal + `}}}`
+			if _, err := io.WriteString(input, frame+"\n"); err != nil {
+				t.Fatal(err)
+			}
+			var reply struct {
+				ID    int
+				Error *struct{ Code int }
+			}
+			if err := json.NewDecoder(output).Decode(&reply); err != nil {
+				t.Fatal(err)
+			}
+			if reply.ID != 7 || reply.Error == nil {
+				t.Fatalf("missing JSON-RPC error for ID 7")
+			}
+			if reply.Error.Code != tc.code {
+				t.Fatalf("got JSON-RPC error %d, want %d", reply.Error.Code, tc.code)
+			}
+		})
+	}
+}
+
+func TestMetadataNormalizationPreservesToolArguments(t *testing.T) {
+	raw := "1" + strings.Repeat("0", 100001) + "e-100001"
+	args := `{"_meta":{"v":` + raw + `},"text":"quote \" 1e100001"}`
+	meta := `{"nested":[` + raw + `],"quoted":"` + raw + `"}`
+	frame := `{"jsonrpc":"2.0","id":"id","method":"tools/call","params":{"name":"fixture","arguments":` + args + `,"_me\u0074a":` + meta + "}}\n"
+	stream := newStaticLimitedStream(frame, &lockedWriteCloser{}, 1)
+	t.Cleanup(func() { _ = stream.Close() })
+	data, err := readStreamFrame(stream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var msg struct {
+		Params struct {
+			Arguments json.RawMessage
+			Meta      struct {
+				Nested []float64
+				Quoted string
+			} `json:"_meta"`
+		}
+	}
+	if err := json.Unmarshal(data, &msg); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(msg.Params.Arguments, []byte(args)) || msg.Params.Meta.Quoted != raw ||
+		len(msg.Params.Meta.Nested) != 1 || msg.Params.Meta.Nested[0] != 1 {
+		t.Fatal("tool arguments, quoted metadata, or numeric metadata changed unexpectedly")
+	}
+}
+
+func TestLongMetadataDecimalsPreserveBinary64(t *testing.T) {
+	// Halfway from MaxFloat64 to infinity. Test the tie and either side.
+	cutoff := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 1024), new(big.Int).Lsh(big.NewInt(1), 970))
+	mantissas := []string{"0", "1", "2", "5", "9007199254740993", "17976931348623157", "17976931348623159",
+		new(big.Int).Sub(cutoff, big.NewInt(1)).String(), cutoff.String(), new(big.Int).Add(cutoff, big.NewInt(1)).String()}
+	padding := strings.Repeat("0", 1100)
+	for _, digits := range mantissas {
+		for _, sign := range []string{"", "-"} {
+			for _, exponent := range []int{-360, -325, -324, -323, -20, 0, 20, 291, 292, 308, 309} {
+				short := sign + digits + "e" + strconv.Itoa(exponent)
+				want, wantErr := strconv.ParseFloat(short, 64)
+				spellings := []string{
+					sign + "0." + padding + digits + "e" + strconv.Itoa(exponent+len(padding)+len(digits)),
+				}
+				if digits != "0" { // JSON disallows leading zeroes in an integer.
+					spellings = append(spellings, sign+digits+padding+"e"+strconv.Itoa(exponent-len(padding)))
+				}
+				for _, long := range spellings {
+					got, err := strconv.ParseFloat(scientificNotation(long), 64)
+					if math.Float64bits(got) != math.Float64bits(want) || errors.Is(err, strconv.ErrRange) != errors.Is(wantErr, strconv.ErrRange) {
+						t.Fatalf("long spelling of %s parsed as %g (%v); want %g (%v)", short, got, err, want, wantErr)
+					}
+				}
+			}
+		}
+	}
+}
