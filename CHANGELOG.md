@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Require existing audit history and its key when serving, diagnosing, or exporting an initialized endpoint.
+
 - Honor a canceled inbox request before charging its request budget or recording a successful read.
 
 - Isolate the envelope and acknowledgement returned by mailbox operations so caller edits cannot corrupt later idempotent responses.
