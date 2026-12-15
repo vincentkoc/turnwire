@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recover interrupted identity rotations and revocations from the encrypted audit log. Publish the signed certificate after committing the key change and preserve existing outputs on retry.
+
 - Publish complete identity certificates atomically without overwriting an existing output.
 
 - Require existing audit history and its key when serving, diagnosing, or exporting an initialized endpoint. Reinitializing configuration also preserves the history bound to an existing identity or audit key.
