@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Apply the MCP output-frame limit to overload replies that echo a request ID.
+
+- Publish concurrent inbox acceptances in audit sequence order so paginated readers can see every message.
+
 - Publish new immutable keys and approval records atomically so interrupted writes cannot leave partial values at their final names.
 
 - Require existing audit history and its key when serving, diagnosing, or exporting an initialized endpoint. Reinitializing configuration also preserves the history bound to an existing identity or audit key.
