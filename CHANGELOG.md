@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Require the revocation checkpoint signer to match the key in the prepared revocation certificate.
+- Require the revocation checkpoint signer to match the prepared key. When recovering a committed revocation, verify both signatures and identity pins before publishing the saved certificate.
 
 - Preserve the signed revocation certificate when inspecting a plan after key deletion.
 
