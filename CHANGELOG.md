@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject truncated audit keys before opening an AES-256 audit log.
+
 - Verify the body hash and requested message ID before displaying a pending approval.
 
 - Keep concurrent confirmation retries bound to a single audit receipt.
