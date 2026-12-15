@@ -165,6 +165,17 @@ Check the displayed direction, peers and body before confirming. A successful
 repeat syncs the approvals directory and accepts the matching grant. Then retry
 the original tool call.
 
+If the service exits before a reviewed outbound send returns, retry
+`send_message` with the same request ID and arguments. Use
+`turnwire log show --json REQUEST_ID` to inspect the attempts. An
+`approval_consumed` event records that an attempt used the matching grant.
+An admitted retry rechecks policy while the outbound request has neither a
+`message_blocked` nor an `outbound_released` event. It can record another
+`approval_consumed` for the same grant or return a denial. After an outbound
+`message_blocked`, an admitted retry returns the recorded denial. After
+`outbound_released`, it returns the original signed envelope. Peer confirmation
+is recorded separately as `delivery_confirmed`.
+
 A released envelope keeps the timestamp of its original proposal. Time spent
 waiting for local approval counts toward the receiving endpoint's
 `max_message_age`, including on the first delivery attempt.
