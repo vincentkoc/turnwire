@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Record a provider failure when an evaluator returns an unsupported policy decision.
+
 - Refuse late guard decisions even when the call deadline expires before cancellation is delivered.
 
 - Report an incomplete audit scan if the journal shrinks while entries are being verified.
