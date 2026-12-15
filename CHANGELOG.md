@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Reject ambiguous or incomplete usage in stored budget counters on restart.
+
+- Prevent clock rollback from spending the next window’s allowance after a failed or interrupted counter write.
+
+- Verify the body hash and requested message ID before displaying a pending approval.
+
 - Keep concurrent confirmation retries bound to a single audit receipt.
 
 - Reject alternate signature encodings before binding a message ID or issuing its delivery receipt.

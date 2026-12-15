@@ -10,11 +10,13 @@ import (
 	"time"
 
 	"github.com/openclaw/turnwire/internal/securestore"
+	"github.com/openclaw/turnwire/internal/strictjson"
 )
 
 type state struct {
 	WindowStartedAt string `json:"window_started_at"`
 	Used            int    `json:"used"`
+	RolledOver      bool   `json:"rolled_over,omitempty"`
 }
 
 // Counter persists every admitted operation before returning success. A
@@ -47,6 +49,17 @@ func Open(dir, name string, limit int, window time.Duration) (*Counter, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("load %s budget: %w", name, err)
 	}
+	if err := strictjson.ValidateText(encoded); err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("decode %s budget: %w", name, err)
+	}
+	if err := strictjson.ValidateUniqueKeys(encoded); err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("decode %s budget: %w", name, err)
+	}
+	// Missing and null integers leave the destination unchanged. A stored
+	// record must explicitly account for its usage, including an actual zero.
+	counter.state.Used = -1
 	if err := json.Unmarshal(encoded, &counter.state); err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("decode %s budget: %w", name, err)
@@ -72,20 +85,26 @@ func (c *Counter) Take(now time.Time) (bool, error) {
 		return false, errors.New("budget is closed")
 	}
 	now = now.UTC()
-	if c.state.WindowStartedAt == "" {
-		c.state.WindowStartedAt = now.Format(time.RFC3339Nano)
+	next := c.state
+	if next.WindowStartedAt == "" {
+		next.WindowStartedAt = now.Format(time.RFC3339Nano)
 	}
-	started, err := time.Parse(time.RFC3339Nano, c.state.WindowStartedAt)
+	started, err := time.Parse(time.RFC3339Nano, next.WindowStartedAt)
 	if err != nil {
 		return false, err
 	}
-	if !now.Before(started) && now.Sub(started) >= c.window {
-		c.state = state{WindowStartedAt: now.Format(time.RFC3339Nano)}
-	}
-	if c.state.Used >= c.limit {
+	// A visible rename may survive an unsuccessful directory sync. After
+	// reopening such a rollover, its new allowance must never fund a call
+	// timestamped in the previous (possibly exhausted) window.
+	if next.RolledOver && now.Before(started) {
 		return false, nil
 	}
-	next := c.state
+	if now.Sub(started) >= c.window {
+		next = state{WindowStartedAt: now.Format(time.RFC3339Nano), RolledOver: true}
+	}
+	if next.Used >= c.limit {
+		return false, nil
+	}
 	next.Used++
 	encoded, err := json.Marshal(next)
 	if err != nil {

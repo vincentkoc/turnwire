@@ -1,6 +1,7 @@
 package budget
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -36,5 +37,83 @@ func TestCounterPersistsAcrossRestartAndClockRollback(t *testing.T) {
 	allowed, err = second.Take(now.Add(time.Hour))
 	if err != nil || !allowed {
 		t.Fatalf("new-window take = %v, %v", allowed, err)
+	}
+}
+
+func TestFailedRolloverDoesNotRefundPreviousWindow(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	c, err := Open(dir, "test", 1, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	now := time.Unix(3600, 0)
+	if ok, err := c.Take(now); !ok || err != nil {
+		t.Fatalf("initial take: %v, %v", ok, err)
+	}
+	// Simulate a filesystem that refuses the atomic replacement. The
+	// exhausted counter file remains intact throughout the failed attempt.
+	name := c.name
+	c.name = "unreplaceable"
+	if err := os.Mkdir(filepath.Join(dir, c.name), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := c.Take(now.Add(time.Hour)); ok || err == nil {
+		t.Fatalf("failed write: %v, %v", ok, err)
+	}
+	c.name = name
+	if ok, err := c.Take(now); ok || err != nil {
+		t.Fatalf("rollback after failed rollover: %v, %v", ok, err)
+	}
+	if ok, err := c.Take(now.Add(time.Hour)); !ok || err != nil {
+		t.Fatalf("retry rollover: %v, %v", ok, err)
+	}
+}
+
+func TestOpenRejectsAmbiguousOrMissingUsage(t *testing.T) {
+	const prefix = `{"window_started_at":"2025-01-01T00:00:00Z"`
+	for _, fields := range []string{"", `,"used":null`, `,"used":5,"USED":0`, `,"used":5,"\u0075sed":0`} {
+		dir := filepath.Join(t.TempDir(), "state")
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "budget-test.json"), []byte(prefix+fields+"}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Open(dir, "test", 5, time.Hour)
+		if err == nil {
+			c.Close()
+			t.Errorf("loaded ambiguous or incomplete usage %q", fields)
+		}
+	}
+}
+
+func TestVisibleRolloverDoesNotFundEarlierWindowAfterRestart(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	c, err := Open(dir, "test", 2, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Unix(3600, 0)
+	for _, now := range []time.Time{start, start, start.Add(time.Hour)} {
+		if ok, err := c.Take(now); !ok || err != nil {
+			t.Fatalf("take: %v, %v", ok, err)
+		}
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// This disk image is also possible when rename succeeds and the final
+	// directory sync fails before the rollover call acknowledges its charge.
+	c, err = Open(dir, "test", 2, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if ok, err := c.Take(start); ok || err != nil {
+		t.Fatalf("rollback: %v, %v", ok, err)
+	}
+	if ok, err := c.Take(start.Add(time.Hour)); !ok || err != nil {
+		t.Fatalf("clock caught up: %v, %v", ok, err)
 	}
 }
