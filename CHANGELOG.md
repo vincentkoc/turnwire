@@ -4,6 +4,10 @@
 
 - Record a provider failure when an evaluator returns an unsupported policy decision.
 
+- Preserve the current budget when a new window starts outside the timestamp range the counter can reload.
+
+- Require the revocation checkpoint signer to match the prepared key. When recovering a committed revocation, verify both signatures and identity pins before publishing the saved certificate.
+
 - Refuse late guard decisions even when the call deadline expires before cancellation is delivered.
 
 - Report an incomplete audit scan if the journal shrinks while entries are being verified.
@@ -26,6 +30,8 @@
 
 - Accept trailing JSON whitespace in valid MCP frames, including the last frame at EOF.
 
+- Preserve the signed revocation certificate when inspecting a plan after key deletion.
+
 - Make file logging opt-in for the launchd example so tunnel output never defaults to a shared temporary directory.
 
 - Handle long scientific numbers in MCP request metadata and tool retry responses consistently across Go versions while preserving tool argument bytes.
@@ -34,15 +40,13 @@
 
 - Restore empty and populated macOS keychain search lists during packaging, and stop before importing a key if the original list cannot be read.
 
-- Ignore relative XDG configuration and state directory overrides on Linux so initialization uses the user's normal home directories.
+- Keep a visible budget debit when directory sync fails so the same retry obeys its limit both before and after restart.
 
-- Check the macOS deployment target of every architecture in a universal binary.
+- Ignore relative XDG configuration and state directory overrides on Linux so initialization uses the user's normal home directories.
 
 - Preserve the existing audit history when a mailbox fails to reopen. The startup attestation is recorded after mailbox recovery succeeds.
 
-- Require the revocation checkpoint signer to match the prepared key. When recovering a committed revocation, verify both signatures and identity pins before publishing the saved certificate.
-
-- Preserve the signed revocation certificate when inspecting a plan after key deletion.
+- Check the macOS deployment target of every architecture in a universal binary.
 
 - Reject MCP frames with repeated JSON object keys before interpreting a signed transfer or recording its receipt.
 
@@ -118,8 +122,6 @@
 
 - Publish complete identity certificates atomically without overwriting an existing output.
 
-- Require existing audit history and its key when serving, diagnosing, or exporting an initialized endpoint. Reinitializing configuration also preserves the history bound to an existing identity or audit key.
-
 - Honor a canceled inbox request before charging its request budget or recording a successful read.
 
 - Isolate the envelope and acknowledgement returned by mailbox operations so caller edits cannot corrupt later idempotent responses.
@@ -138,17 +140,15 @@
 
 - Publish concurrent inbox acceptances in audit sequence order so paginated readers can see every message.
 
-- Preserve the current budget when a new window starts outside the timestamp range the counter can reload.
+- Publish new immutable keys and approval records atomically so interrupted writes cannot leave partial values at their final names.
 
-- Keep a visible budget debit when directory sync fails so the same retry obeys its limit both before and after restart.
+- Require existing audit history and its key when serving, diagnosing, or exporting an initialized endpoint. Reinitializing configuration also preserves the history bound to an existing identity or audit key.
+
+- Reject truncated audit keys before opening an AES-256 audit log.
 
 - Reject ambiguous or incomplete usage in stored budget counters on restart.
 
 - Prevent clock rollback from spending the next window’s allowance after a failed or interrupted counter write.
-
-- Publish new immutable keys and approval records atomically so interrupted writes cannot leave partial values at their final names.
-
-- Reject truncated audit keys before opening an AES-256 audit log.
 
 - Verify the body hash and requested message ID before displaying a pending approval.
 
