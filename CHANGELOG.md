@@ -4,7 +4,7 @@
 
 - Reject ambiguous or incomplete usage in stored budget counters on restart.
 
-- Preserve the charged request window if writing the next window fails and the clock rolls back.
+- Prevent clock rollback from spending the next window’s allowance after a failed or interrupted counter write.
 
 - Publish new immutable keys and approval records atomically so interrupted writes cannot leave partial values at their final names.
 
