@@ -15,6 +15,10 @@ import (
 
 const maxFileBytes = 2 << 20
 
+// ErrPublishedNotSynced means this write installed its value at the final
+// name, but syncing the parent directory failed.
+var ErrPublishedNotSynced = errors.New("stored value published without a successful directory sync")
+
 // Fits reports whether data is a non-empty value within the file size cap.
 func Fits(data []byte) bool {
 	return len(data) > 0 && len(data) <= maxFileBytes
@@ -141,6 +145,9 @@ func (s *Store) write(name string, data []byte, publish func(*os.File, string, s
 	// An existing value may have been renamed by a writer whose directory
 	// sync failed. Establish durability before the caller accepts a replay.
 	if err := s.syncDirectory(s.directory); err != nil {
+		if publishErr == nil {
+			return fmt.Errorf("%w: %w", ErrPublishedNotSynced, err)
+		}
 		return fmt.Errorf("sync secure store directory: %w", err)
 	}
 	return publishErr
