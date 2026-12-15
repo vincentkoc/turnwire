@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/openclaw/turnwire/internal/config"
 	"github.com/openclaw/turnwire/internal/identity"
+	"github.com/openclaw/turnwire/internal/strictjson"
 )
 
 func runPeer(args []string, opts options, stdout io.Writer) error {
@@ -63,17 +65,24 @@ func runPeerRotate(args []string, opts options, stdout io.Writer) error {
 		return err
 	}
 	defer file.Close()
-	decoder := json.NewDecoder(io.LimitReader(file, 64<<10))
+	const maxRotationBytes = 64 << 10
+	data, err := io.ReadAll(io.LimitReader(file, maxRotationBytes+1))
+	if err != nil {
+		return fmt.Errorf("read identity rotation: %w", err)
+	}
+	if len(data) > maxRotationBytes {
+		return errors.New("identity rotation exceeds 64 KiB")
+	}
+	if err := strictjson.ValidateText(data); err != nil {
+		return fmt.Errorf("decode identity rotation: %w", err)
+	}
+	if err := strictjson.ValidateUniqueKeys(data); err != nil {
+		return fmt.Errorf("decode identity rotation: %w", err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	var rotation identity.Rotation
 	if err := decoder.Decode(&rotation); err != nil {
-		return fmt.Errorf("decode identity rotation: %w", err)
-	}
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("decode identity rotation: multiple JSON values")
-		}
 		return fmt.Errorf("decode identity rotation: %w", err)
 	}
 	err = config.Update(opts.configPath, func(cfg *config.Config) error {
