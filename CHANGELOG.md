@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Require existing audit history and its key when serving, diagnosing, or exporting an initialized endpoint.
+- Require existing audit history and its key when serving, diagnosing, or exporting an initialized endpoint. Reinitializing configuration also preserves the history bound to an existing identity or audit key.
 
 - Honor a canceled inbox request before charging its request budget or recording a successful read.
 
