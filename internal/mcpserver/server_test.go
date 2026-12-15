@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/openclaw/turnwire/internal/securestore"
 	"io"
 	"path/filepath"
@@ -60,17 +61,15 @@ func TestCancelledSDKCallsReleaseAdmission(t *testing.T) {
 		}
 	}
 	for i := 1; i <= 8; i++ {
-		id := mustID(t, i)
+		id := mustID(t, int64(1<<53)+int64(i))
 		write(&jsonrpc.Request{ID: id, Method: "tools/call", Params: json.RawMessage(`{"name":"send_message","arguments":{"destination":"peer","text":"hello","request_id":"cancel-test"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}`)})
 		select {
 		case <-channel.started:
 		case <-ctx.Done():
 			t.Fatal("cancelled calls exhausted admission slots")
 		}
-		params, err := json.Marshal(map[string]any{"requestId": id.Raw()})
-		if err != nil {
-			t.Fatal(err)
-		}
+		// Use an exponent spelling for the same integer in the cancellation.
+		params := json.RawMessage(fmt.Sprintf(`{"requestId":%de0}`, id.Raw()))
 		write(&jsonrpc.Request{Method: "notifications/cancelled", Params: params})
 		select {
 		case <-channel.finished:
