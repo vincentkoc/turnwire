@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Require the revocation checkpoint signer to match the key in the prepared revocation certificate.
+
 - Preserve the signed revocation certificate when inspecting a plan after key deletion.
 
 - Reject MCP frames with repeated JSON object keys before interpreting a signed transfer or recording its receipt.
