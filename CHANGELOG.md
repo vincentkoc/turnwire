@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the current budget when a new window starts outside the timestamp range the counter can reload.
+
 - Keep a visible budget debit when directory sync fails so the same retry obeys its limit both before and after restart.
 
 - Reject ambiguous or incomplete usage in stored budget counters on restart.
