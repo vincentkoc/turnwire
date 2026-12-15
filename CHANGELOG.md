@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Report guard HTTP failures as soon as their status arrives, even when the error response body stalls.
+
+- Require the exact case-sensitive property names from the guard verdict schema.
+
+- Reject an explicitly unfinished verdict message even when the enclosing guard response reports completion.
+
 - Reject identity certificate destinations in the audit and approvals directories before changing a key.
 
 - Keep identity rotation, revocation and recovery bound to the locked audit directory when its configured path moves.

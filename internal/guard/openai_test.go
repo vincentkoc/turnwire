@@ -104,6 +104,10 @@ func TestResponsesGuardRequiresSingleCompleteVerdict(t *testing.T) {
 		valid  bool
 	}{
 		{"single verdict", `[` + message(allow) + `]`, true},
+		{"completed message", `[{"type":"message","role":"assistant","status":"completed","content":[` + allow + `]}]`, true},
+		{"incomplete message", `[{"type":"message","role":"assistant","status":"incomplete","content":[` + allow + `]}]`, false},
+		{"in-progress message", `[{"type":"message","role":"assistant","status":"in_progress","content":[` + allow + `]}]`, false},
+		{"null message status", `[{"type":"message","role":"assistant","status":null,"content":[` + allow + `]}]`, false},
 		{"reasoning and verdict", `[{"type":"reasoning","summary":[]},` + message(allow) + `]`, true},
 		{"conflicting parts", `[` + message(allow+`,`+deny) + `]`, false},
 		{"conflicting messages", `[` + message(allow) + `,` + message(deny) + `]`, false},
@@ -115,6 +119,8 @@ func TestResponsesGuardRequiresSingleCompleteVerdict(t *testing.T) {
 		{"case aliased content", `[{"type":"message","role":"assistant","Content":[{"type":"refusal"}],"content":[` + allow + `]}]`, false},
 		{"duplicate type", `[` + message(allow) + `,{"type":"function_call","type":"reasoning"}]`, false},
 		{"duplicate classification", `[` + message(`{"type":"output_text","text":"{\"classification\":\"deny_secret\",\"classification\":\"allow_public\",\"explanation\":\"Routine.\"}"}`) + `]`, false},
+		{"capitalized classification", `[` + message(strings.Replace(allow, "classification", "Classification", 1)) + `]`, false},
+		{"capitalized explanation", `[` + message(strings.Replace(allow, "explanation", "Explanation", 1)) + `]`, false},
 		{"wrong role", `[{"type":"message","role":"user","content":[` + allow + `]}]`, false},
 		{"empty output", `[]`, false},
 	}
@@ -197,5 +203,38 @@ func TestClassificationMappingCannotProduceContradictoryVerdict(t *testing.T) {
 		if err := validateVerdict(verdict); err != nil {
 			t.Fatalf("classification %q produced %#v: %v", classification, verdict, err)
 		}
+	}
+}
+
+type responseTransport func(*http.Request) (*http.Response, error)
+
+func (f responseTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+type unreadErrorBody struct {
+	reads, closes int
+}
+
+func (b *unreadErrorBody) Read([]byte) (int, error) {
+	b.reads++
+	return 0, context.DeadlineExceeded
+}
+
+func (b *unreadErrorBody) Close() error {
+	b.closes++
+	return nil
+}
+
+func TestGuardHTTPStatusPrecedesBodyRead(t *testing.T) {
+	body := &unreadErrorBody{}
+	client := &http.Client{Transport: responseTransport(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusTooManyRequests, Body: body}, nil
+	})}
+	g, err := NewHTTP(HTTPConfig{Endpoint: "https://guard.example/v1/responses", Model: "fixture", Client: client})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := g.Evaluate(context.Background(), Input{})
+	if err == nil || err.Error() != "guard returned HTTP 429" || result.Decision != "" || body.reads != 0 || body.closes != 1 {
+		t.Fatalf("result=%v err=%v reads=%d closes=%d", result, err, body.reads, body.closes)
 	}
 }

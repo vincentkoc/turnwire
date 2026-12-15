@@ -121,6 +121,7 @@ type responsesEnvelope struct {
 }
 
 type responseOutputItem struct {
+	Status  json.RawMessage       `json:"status"`
 	Type    string                `json:"type"`
 	Role    string                `json:"role"`
 	Content []responseContentPart `json:"content"`
@@ -167,6 +168,9 @@ func (g *HTTP) Evaluate(ctx context.Context, input Input) (Evaluation, error) {
 		return Evaluation{}, fmt.Errorf("call guard: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return Evaluation{}, fmt.Errorf("guard returned HTTP %d", resp.StatusCode)
+	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
 		return Evaluation{}, fmt.Errorf("read guard response: %w", err)
@@ -174,9 +178,7 @@ func (g *HTTP) Evaluate(ctx context.Context, input Input) (Evaluation, error) {
 	if len(raw) > maxResponseBytes {
 		return Evaluation{}, errors.New("guard response is too large")
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return Evaluation{}, fmt.Errorf("guard returned HTTP %d", resp.StatusCode)
-	}
+
 	if err := strictjson.ValidateText(raw); err != nil {
 		return Evaluation{}, errors.New("guard returned invalid JSON")
 	}
@@ -200,17 +202,15 @@ func (g *HTTP) Evaluate(ctx context.Context, input Input) (Evaluation, error) {
 	if err := strictjson.ValidateUniqueKeys([]byte(text)); err != nil {
 		return Evaluation{}, errors.New("guard verdict is ambiguous or invalid JSON")
 	}
-	var rawVerdict modelVerdict
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&rawVerdict); err != nil {
+	// JSON Schema property names are case-sensitive. Decoding into a Go
+	// struct would also accept capitalized aliases of the required keys.
+	var fields map[string]string
+	if err := json.Unmarshal([]byte(text), &fields); err != nil || len(fields) != 2 {
 		return Evaluation{}, errors.New("guard verdict does not match the schema")
 	}
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return Evaluation{}, errors.New("guard verdict contains trailing data")
-	}
-	verdict, err := verdictForClassification(rawVerdict)
+	verdict, err := verdictForClassification(modelVerdict{
+		Classification: fields["classification"], Explanation: fields["explanation"],
+	})
 	if err != nil {
 		return Evaluation{}, err
 	}
@@ -337,6 +337,14 @@ func verdictOutputText(raw json.RawMessage) (string, error) {
 		// verdict, refusal, or unexpected tool call.
 		if item.Type != "message" || item.Role != "assistant" || found || len(item.Content) != 1 || item.Content[0].Type != "output_text" {
 			return "", errors.New("response must contain exactly one verdict message")
+		}
+		// Some compatible endpoints omit message status entirely. When present,
+		// it must confirm completion independently of the envelope status.
+		if item.Status != nil {
+			var status string
+			if err := json.Unmarshal(item.Status, &status); err != nil || status != "completed" {
+				return "", errors.New("guard message did not complete")
+			}
 		}
 		text, found = item.Content[0].Text, true
 	}
