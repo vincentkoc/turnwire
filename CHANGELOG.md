@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Publish concurrent inbox acceptances in audit sequence order so paginated readers can see every message.
+
 - Preserve the current budget when a new window starts outside the timestamp range the counter can reload.
 
 - Keep a visible budget debit when directory sync fails so the same retry obeys its limit both before and after restart.
