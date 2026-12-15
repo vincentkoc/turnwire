@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Honor a canceled inbox request before charging its request budget or recording a successful read.
+
+- Isolate the envelope and acknowledgement returned by mailbox operations so caller edits cannot corrupt later idempotent responses.
+
 - Interrupt a blocked MCP response on process cancellation when a client stops reading its stdout pipe.
 
 - Publish a newly created configuration only after its full contents reach disk. A failed initial create can be retried without replacing an incomplete file.
