@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Require an explicit config document to be a JSON object. An empty object still selects defaults.
+
+- Reject invalid UTF-8 and unpaired surrogate escapes in configuration instead of silently changing policy text.
+
+- Reject duplicate config fields, including case or escape variants, before they can override the endpoint identity, policy or limits.
+
 - Initialize approvals and load the service signing key and approvals from the locked endpoint directory even if its configured pathname moves.
 
 - Keep mailbox request, guard-call and MCP frame budgets with the locked endpoint history if its state pathname moves during startup.
